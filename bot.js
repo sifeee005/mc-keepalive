@@ -33,6 +33,7 @@ let finished = false
 let attempts = 0
 let attemptStartedAt = 0
 let retryTimer = null
+let vanishSent = false
 
 const log = (...a) => console.log(new Date().toISOString(), ...a)
 const elapsed = () => Math.round((Date.now() - started) / 1000)
@@ -89,6 +90,20 @@ function connect () {
     if (b !== bot) return
     log('spawned at', b.entity && b.entity.position && b.entity.position.toString())
     console.log('::notice title=Bot connected::' + USERNAME + ' is connected to ' + HOST)
+    // SimpleVanish only accepts the command from a player, so the bot runs it
+    // itself, once per session, right after spawning. The server's reply is
+    // logged either way so a missing permission is visible in the run log.
+    if (!vanishSent) {
+      vanishSent = true
+      log('sending /vanish')
+      b.chat('/vanish')
+    }
+  })
+
+  b.on('message', (msg) => {
+    if (b !== bot) return
+    const text = msg && msg.toString ? msg.toString() : String(msg)
+    if (text && text.trim()) log('chat:', text)
   })
 
   b.on('kicked', (reason) => {
