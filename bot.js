@@ -135,12 +135,14 @@ function rawEffects (b) {
   try { return JSON.stringify(effects || {}) } catch (e) { return '?' }
 }
 
-// Effect ids are data-driven in this version, so match on the name inside the
-// effect record instead of trusting one numeric id.
+// In this version the effect registry is 0-based and invisibility is id 13
+// (minecraft-data 26.1 effects.json). Match the name too, in case a future
+// version renumbers it.
 function hasInvisibility (b) {
   const effects = b && b.entity && b.entity.effects
   if (!effects) return false
-  if (Object.keys(effects).includes('14')) return true
+  const keys = Object.keys(effects)
+  if (keys.indexOf('13') !== -1 || keys.indexOf('14') !== -1) return true
   return rawEffects(b).toLowerCase().indexOf('invisib') !== -1
 }
 
@@ -165,6 +167,7 @@ function applyInvisibility (b, why) {
     log('invisibility check: ' + (active ? 'EFFECT ACTIVE' : 'NOT ACTIVE') +
       (lastChat ? ' (last reply: ' + lastChat.slice(0, 120) + ')' : ''))
     if (active) {
+      effectFailures = 0
       console.log('::notice title=Bot invisible::invisibility active on ' + USERNAME)
     } else {
       effectFailures++
