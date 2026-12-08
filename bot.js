@@ -44,6 +44,8 @@ let svSent = false
 let lastChat = ''
 let lastTpAt = 0
 let tpAttempts = 0
+let tpFailures = 0
+let tpBlocked = false
 
 const log = (...a) => console.log(new Date().toISOString(), ...a)
 const elapsed = () => Math.round((Date.now() - started) / 1000)
@@ -90,9 +92,10 @@ function goToBox (b, why) {
   if (!b || b !== bot) return
   const pos = b.entity && b.entity.position
   if (inBox(pos)) return
-  if (Date.now() - lastTpAt < 5000) return
-  if (tpAttempts >= 12) {
-    if (tpAttempts === 12) { tpAttempts++; log('giving up on /tp for this session') }
+  if (tpBlocked) return
+  if (Date.now() - lastTpAt < 8000) return
+  if (tpAttempts >= 5) {
+    if (tpAttempts === 5) { tpAttempts++; log('giving up on /tp for this session') }
     return
   }
   lastTpAt = Date.now()
@@ -103,7 +106,15 @@ function goToBox (b, why) {
     if (b !== bot) return
     const p = b.entity && b.entity.position
     log('position check: ' + positionOf(b) + (inBox(p) ? ' - IN BOX' : ' - NOT IN BOX'))
-    if (inBox(p)) console.log('::notice title=Bot in box::' + USERNAME + ' is at ' + positionOf(b))
+    if (inBox(p)) {
+      console.log('::notice title=Bot in box::' + USERNAME + ' is at ' + positionOf(b))
+    } else {
+      tpFailures++
+      if (tpFailures >= 2) {
+        tpBlocked = true
+        log('teleport is not working (last reply: ' + lastChat.slice(0, 160) + '), staying put and not retrying this session')
+      }
+    }
   }, 3000)
 }
 
@@ -120,6 +131,8 @@ function connect () {
   lastChat = ''
   lastTpAt = 0
   tpAttempts = 0
+  tpFailures = 0
+  tpBlocked = false
   log('connect attempt', attempts)
   const b = mineflayer.createBot({
     host: HOST,
