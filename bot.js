@@ -71,6 +71,10 @@ function connect () {
   dropBot()
   attempts++
   attemptStartedAt = Date.now()
+  // A new session starts visible, so the vanish has to be sent again.
+  vanishSent = false
+  svSent = false
+  lastChat = ''
   log('connect attempt', attempts)
   const b = mineflayer.createBot({
     host: HOST,
