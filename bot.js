@@ -47,6 +47,10 @@ let retryTimer = null
 let vanishSent = false
 let svSent = false
 let lastChat = ''
+let effectSent = false
+let lastEffectAt = 0
+let effectFailures = 0
+let effectBlocked = false
 let lastTpAt = 0
 let tpAttempts = 0
 let tpFailures = 0
@@ -123,6 +127,44 @@ function goToBox (b, why) {
   }, 3000)
 }
 
+// Invisibility keeps the bot out of sight while it still counts as a player.
+// Vanish is not an option: it drops the server's player count to 0 and the
+// instance then goes to sleep.
+function hasInvisibility (b) {
+  const effects = b && b.entity && b.entity.effects
+  if (!effects) return false
+  return Object.keys(effects).some((k) => {
+    const e = effects[k]
+    if (!e) return false
+    return e.id === 14 || e.effectName === 'Invisibility' || e.name === 'Invisibility'
+  })
+}
+
+function applyInvisibility (b, why) {
+  if (!b || b !== bot) return
+  if (effectBlocked) return
+  if (Date.now() - lastEffectAt < 15000) return
+  if (effectFailures >= 3) {
+    effectBlocked = true
+    log('invisibility is not working (last reply: ' + lastChat.slice(0, 160) + '), not retrying this session')
+    return
+  }
+  lastEffectAt = Date.now()
+  log('sending invisibility (' + why + ')')
+  b.chat('/effect give @s minecraft:invisibility infinite 0 true')
+  setTimeout(() => {
+    if (b !== bot) return
+    const active = hasInvisibility(b)
+    log('invisibility check: ' + (active ? 'EFFECT ACTIVE' : 'NOT ACTIVE') +
+      (lastChat ? ' (last reply: ' + lastChat.slice(0, 120) + ')' : ''))
+    if (active) {
+      console.log('::notice title=Bot invisible::invisibility active on ' + USERNAME)
+    } else {
+      effectFailures++
+    }
+  }, 2500)
+}
+
 function connect () {
   if (finished) return
   if (elapsed() >= RUN_SECONDS) return finish('window elapsed', 0)
@@ -134,6 +176,10 @@ function connect () {
   vanishSent = false
   svSent = false
   lastChat = ''
+  effectSent = false
+  lastEffectAt = 0
+  effectFailures = 0
+  effectBlocked = false
   lastTpAt = 0
   tpAttempts = 0
   tpFailures = 0
@@ -178,8 +224,12 @@ function connect () {
         }
       }, 4000)
     }
-    // Vanish first, then get out of the open and into the box.
+    // Get out of the open and into the box, then go invisible.
     setTimeout(() => goToBox(b, 'after spawn'), 1500)
+    if (!effectSent) {
+      effectSent = true
+      setTimeout(() => applyInvisibility(b, 'after spawn'), 2200)
+    }
   })
 
   b.on('message', (msg) => {
@@ -222,6 +272,7 @@ setInterval(() => {
   if (connected && bot) {
     // Stay in the box: a respawn, a world change or a fall can move the bot.
     goToBox(bot, 'periodic check')
+    if (!hasInvisibility(bot)) applyInvisibility(bot, 'periodic check')
     return
   }
   if (retryTimer) return
