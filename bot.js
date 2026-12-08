@@ -23,6 +23,8 @@ const RUN_SECONDS = Number(process.env.RUN_SECONDS || 1680)
 const RETRY_SECONDS = Number(process.env.RETRY_SECONDS || 15)
 // A single attempt that has not logged in within this many seconds is killed.
 const ATTEMPT_TIMEOUT_SECONDS = Number(process.env.ATTEMPT_TIMEOUT_SECONDS || 45)
+// Safety valve: if the server is refusing us outright, stop hammering it.
+const MAX_ATTEMPTS = Number(process.env.MAX_ATTEMPTS || 100)
 
 const started = Date.now()
 let bot = null
@@ -62,6 +64,7 @@ function retryLater (why) {
 function connect () {
   if (finished) return
   if (elapsed() >= RUN_SECONDS) return finish('window elapsed', 0)
+  if (attempts >= MAX_ATTEMPTS) return finish('too many failed attempts', 1)
   dropBot()
   attempts++
   attemptStartedAt = Date.now()
