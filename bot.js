@@ -1,9 +1,10 @@
 // Keep-alive bot for saifpvp.battlecore.org
 //
 // Keeps one player connected so BattleCore's free tier never sees the server
-// empty long enough to shut it down. Each scheduled run stays alive for its
-// whole window and retries the login if the name is already in use, so a new
-// run takes the session over the moment the previous run disconnects.
+// empty long enough to shut it down. A run stays alive for its whole window and
+// reconnects on its own: on a kick, on a network error, on a silent drop (the
+// connection can die without any packet arriving, e.g. when the server is
+// restarted to load a plugin) and whenever the login has not happened yet.
 // No chat, no movement, no interaction with the world, plugins or config.
 
 const mineflayer = require('mineflayer')
@@ -16,15 +17,20 @@ const USERNAME = process.env.MC_USERNAME || 'afk_keepalive'
 // string ("Velocity 1.7.2-26.3"), not a Minecraft version, so auto-detect
 // cannot work. The backend is Paper 26.1.2 (protocol 775).
 const VERSION = process.env.MC_VERSION || '26.1'
-// Total time this run may hold or wait for the session.
+// Total time this run may hold, or keep trying to hold, the session.
 const RUN_SECONDS = Number(process.env.RUN_SECONDS || 1680)
-// How often to retry while another run still holds the name.
-const RETRY_SECONDS = Number(process.env.RETRY_SECONDS || 20)
+// Pause between reconnection attempts.
+const RETRY_SECONDS = Number(process.env.RETRY_SECONDS || 15)
+// A single attempt that has not logged in within this many seconds is killed.
+const ATTEMPT_TIMEOUT_SECONDS = Number(process.env.ATTEMPT_TIMEOUT_SECONDS || 45)
 
 const started = Date.now()
 let bot = null
+let connected = false
 let finished = false
 let attempts = 0
+let attemptStartedAt = 0
+let retryTimer = null
 
 const log = (...a) => console.log(new Date().toISOString(), ...a)
 const elapsed = () => Math.round((Date.now() - started) / 1000)
@@ -33,24 +39,34 @@ function finish (reason, code) {
   if (finished) return
   finished = true
   log('finish:', reason, '-', elapsed() + 's elapsed,', attempts, 'attempt(s)')
-  try { if (bot) bot.quit() } catch (e) { /* already gone */ }
-  setTimeout(() => process.exit(code), 800)
+  dropBot()
+  setTimeout(() => process.exit(code), 500)
+}
+
+function dropBot () {
+  const b = bot
+  bot = null
+  connected = false
+  if (!b) return
+  try { b.removeAllListeners() } catch (e) { /* ignore */ }
+  try { b.end('reconnect') } catch (e) { /* already gone */ }
 }
 
 function retryLater (why) {
-  if (finished) return
-  const left = RUN_SECONDS - elapsed()
-  if (left <= RETRY_SECONDS + 5) return finish('window elapsed', 0)
-  log('retrying in ' + RETRY_SECONDS + 's (' + why + ')')
-  setTimeout(connect, RETRY_SECONDS * 1000)
+  if (finished || retryTimer) return
+  if (elapsed() + RETRY_SECONDS >= RUN_SECONDS) return finish('window elapsed', 0)
+  log('reconnecting in ' + RETRY_SECONDS + 's (' + why + ')')
+  retryTimer = setTimeout(() => { retryTimer = null; connect() }, RETRY_SECONDS * 1000)
 }
 
 function connect () {
   if (finished) return
   if (elapsed() >= RUN_SECONDS) return finish('window elapsed', 0)
+  dropBot()
   attempts++
+  attemptStartedAt = Date.now()
   log('connect attempt', attempts)
-  bot = mineflayer.createBot({
+  const b = mineflayer.createBot({
     host: HOST,
     port: PORT,
     username: USERNAME,
@@ -58,28 +74,56 @@ function connect () {
     auth: 'offline',
     hideErrors: false
   })
+  bot = b
 
-  bot.on('login', () => log('login ok as', bot.username, 'version', bot.version))
+  b.on('login', () => {
+    if (b !== bot) return
+    connected = true
+    log('login ok as', b.username, 'version', b.version)
+  })
 
-  bot.on('spawn', () => {
-    log('spawned at', bot.entity && bot.entity.position && bot.entity.position.toString())
+  b.on('spawn', () => {
+    if (b !== bot) return
+    log('spawned at', b.entity && b.entity.position && b.entity.position.toString())
     console.log('::notice title=Bot connected::' + USERNAME + ' is connected to ' + HOST)
   })
 
-  bot.on('kicked', (reason) => {
+  b.on('kicked', (reason) => {
+    if (b !== bot) return
     log('kicked:', typeof reason === 'string' ? reason : JSON.stringify(reason))
+    connected = false
     retryLater('kicked')
   })
 
-  bot.on('error', (err) => log('error:', err && err.message))
+  b.on('error', (err) => {
+    if (b !== bot) return
+    log('error:', err && err.message)
+    connected = false
+    retryLater('error')
+  })
 
-  bot.on('end', (reason) => {
+  b.on('end', (reason) => {
+    if (b !== bot) return
     log('connection ended:', reason)
+    connected = false
     retryLater('ended')
   })
 }
 
 connect()
+
+// Watchdog: catches a silent drop, where the socket looks open but no packets
+// arrive, and an attempt that hangs before login.
+setInterval(() => {
+  if (finished) return
+  if (connected) return
+  if (retryTimer) return
+  const since = (Date.now() - attemptStartedAt) / 1000
+  if (since > ATTEMPT_TIMEOUT_SECONDS) {
+    log('watchdog: attempt stalled for ' + Math.round(since) + 's')
+    connect()
+  }
+}, 5000)
 
 // Hard stop: a run never outlives its window, even if the connection hangs.
 setTimeout(() => finish('window elapsed', 0), RUN_SECONDS * 1000)
