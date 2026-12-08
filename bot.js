@@ -34,6 +34,8 @@ let attempts = 0
 let attemptStartedAt = 0
 let retryTimer = null
 let vanishSent = false
+let svSent = false
+let lastChat = ''
 
 const log = (...a) => console.log(new Date().toISOString(), ...a)
 const elapsed = () => Math.round((Date.now() - started) / 1000)
@@ -97,13 +99,27 @@ function connect () {
       vanishSent = true
       log('sending /vanish')
       b.chat('/vanish')
+      // If the plugin answers with an error, try its short alias once.
+      setTimeout(() => {
+        if (b !== bot || svSent) return
+        if (/unknown|permission|error|incorrect/i.test(lastChat)) {
+          svSent = true
+          log('sending /sv (fallback after: ' + lastChat.slice(0, 120) + ')')
+          b.chat('/sv')
+        } else {
+          log('/vanish reply: ' + (lastChat || '(no reply)'))
+        }
+      }, 4000)
     }
   })
 
   b.on('message', (msg) => {
     if (b !== bot) return
     const text = msg && msg.toString ? msg.toString() : String(msg)
-    if (text && text.trim()) log('chat:', text)
+    if (text && text.trim()) {
+      lastChat = text
+      log('chat:', text)
+    }
   })
 
   b.on('kicked', (reason) => {
