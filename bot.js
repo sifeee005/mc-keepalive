@@ -130,14 +130,18 @@ function goToBox (b, why) {
 // Invisibility keeps the bot out of sight while it still counts as a player.
 // Vanish is not an option: it drops the server's player count to 0 and the
 // instance then goes to sleep.
+function rawEffects (b) {
+  const effects = b && b.entity && b.entity.effects
+  try { return JSON.stringify(effects || {}) } catch (e) { return '?' }
+}
+
+// Effect ids are data-driven in this version, so match on the name inside the
+// effect record instead of trusting one numeric id.
 function hasInvisibility (b) {
   const effects = b && b.entity && b.entity.effects
   if (!effects) return false
-  return Object.keys(effects).some((k) => {
-    const e = effects[k]
-    if (!e) return false
-    return e.id === 14 || e.effectName === 'Invisibility' || e.name === 'Invisibility'
-  })
+  if (Object.keys(effects).includes('14')) return true
+  return rawEffects(b).toLowerCase().indexOf('invisib') !== -1
 }
 
 function applyInvisibility (b, why) {
@@ -157,6 +161,7 @@ function applyInvisibility (b, why) {
   setTimeout(() => {
     if (b !== bot) return
     const active = hasInvisibility(b)
+    log('effects the client sees: ' + rawEffects(b).slice(0, 220))
     log('invisibility check: ' + (active ? 'EFFECT ACTIVE' : 'NOT ACTIVE') +
       (lastChat ? ' (last reply: ' + lastChat.slice(0, 120) + ')' : ''))
     if (active) {
