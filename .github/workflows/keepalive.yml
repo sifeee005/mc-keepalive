@@ -1,0 +1,25 @@
+name: keep-alive
+
+# GitHub's shortest cron interval is 5 minutes, and scheduled runs are
+# best-effort (they can start a minute or two late under load), so each run
+# holds the connection for ~4m40s and the next one starts before it ends.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install --no-audit --no-fund
+      - name: Hold the connection
+        env:
+          RUN_SECONDS: '280'
+          MC_USERNAME: afk_keepalive
+        run: node bot.js
