@@ -150,8 +150,10 @@ function applyInvisibility (b, why) {
     return
   }
   lastEffectAt = Date.now()
+  // The server answers a selector (@s) with "Selector not allowed", so the
+  // command names the bot's own account instead.
   log('sending invisibility (' + why + ')')
-  b.chat('/effect give @s minecraft:invisibility infinite 0 true')
+  b.chat('/effect give ' + USERNAME + ' minecraft:invisibility infinite 0 true')
   setTimeout(() => {
     if (b !== bot) return
     const active = hasInvisibility(b)
