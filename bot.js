@@ -31,6 +31,11 @@ const BOX_X = Number(process.env.BOX_X || 4810.5)
 const BOX_Y = Number(process.env.BOX_Y || 121)
 const BOX_Z = Number(process.env.BOX_Z || 4835.5)
 const BOX_TOLERANCE = Number(process.env.BOX_TOLERANCE || 2)
+// Vanish hides the bot from the tab list, but BattleCore's idle timer counts
+// the server's player count: a vanished bot shows as 0 players and the
+// instance sleeps anyway (proved on 2026-12-08, 19:36-19:50Z). So it is off
+// by default; the bot hides in the sealed box instead of vanishing.
+const VANISH = (process.env.VANISH || 'false').toLowerCase() === 'true'
 
 const started = Date.now()
 let bot = null
@@ -157,7 +162,7 @@ function connect () {
     // SimpleVanish only accepts the command from a player, so the bot runs it
     // itself, once per session, right after spawning. The server's reply is
     // logged either way so a missing permission is visible in the run log.
-    if (!vanishSent) {
+    if (VANISH && !vanishSent) {
       vanishSent = true
       log('sending /vanish')
       b.chat('/vanish')
