@@ -25,6 +25,12 @@ const RETRY_SECONDS = Number(process.env.RETRY_SECONDS || 15)
 const ATTEMPT_TIMEOUT_SECONDS = Number(process.env.ATTEMPT_TIMEOUT_SECONDS || 45)
 // Safety valve: if the server is refusing us outright, stop hammering it.
 const MAX_ATTEMPTS = Number(process.env.MAX_ATTEMPTS || 100)
+// The hidden bedrock box the bot must sit in. It must never stand at a spawn
+// point or anywhere a player walks.
+const BOX_X = Number(process.env.BOX_X || 4810.5)
+const BOX_Y = Number(process.env.BOX_Y || 121)
+const BOX_Z = Number(process.env.BOX_Z || 4835.5)
+const BOX_TOLERANCE = Number(process.env.BOX_TOLERANCE || 2)
 
 const started = Date.now()
 let bot = null
@@ -36,6 +42,8 @@ let retryTimer = null
 let vanishSent = false
 let svSent = false
 let lastChat = ''
+let lastTpAt = 0
+let tpAttempts = 0
 
 const log = (...a) => console.log(new Date().toISOString(), ...a)
 const elapsed = () => Math.round((Date.now() - started) / 1000)
@@ -64,6 +72,41 @@ function retryLater (why) {
   retryTimer = setTimeout(() => { retryTimer = null; connect() }, RETRY_SECONDS * 1000)
 }
 
+function inBox (pos) {
+  if (!pos) return false
+  return Math.abs(pos.x - BOX_X) <= BOX_TOLERANCE &&
+    Math.abs(pos.y - BOX_Y) <= BOX_TOLERANCE + 1 &&
+    Math.abs(pos.z - BOX_Z) <= BOX_TOLERANCE
+}
+
+function positionOf (b) {
+  const p = b && b.entity && b.entity.position
+  return p ? p.toString() : 'unknown'
+}
+
+// Sends the bot to its box, then reads the position back so the run log shows
+// whether it actually landed there.
+function goToBox (b, why) {
+  if (!b || b !== bot) return
+  const pos = b.entity && b.entity.position
+  if (inBox(pos)) return
+  if (Date.now() - lastTpAt < 5000) return
+  if (tpAttempts >= 12) {
+    if (tpAttempts === 12) { tpAttempts++; log('giving up on /tp for this session') }
+    return
+  }
+  lastTpAt = Date.now()
+  tpAttempts++
+  log('not in the box (' + positionOf(b) + ', ' + why + '), sending /tp ' + BOX_X + ' ' + BOX_Y + ' ' + BOX_Z)
+  b.chat('/tp ' + BOX_X + ' ' + BOX_Y + ' ' + BOX_Z)
+  setTimeout(() => {
+    if (b !== bot) return
+    const p = b.entity && b.entity.position
+    log('position check: ' + positionOf(b) + (inBox(p) ? ' - IN BOX' : ' - NOT IN BOX'))
+    if (inBox(p)) console.log('::notice title=Bot in box::' + USERNAME + ' is at ' + positionOf(b))
+  }, 3000)
+}
+
 function connect () {
   if (finished) return
   if (elapsed() >= RUN_SECONDS) return finish('window elapsed', 0)
@@ -75,6 +118,8 @@ function connect () {
   vanishSent = false
   svSent = false
   lastChat = ''
+  lastTpAt = 0
+  tpAttempts = 0
   log('connect attempt', attempts)
   const b = mineflayer.createBot({
     host: HOST,
@@ -115,6 +160,8 @@ function connect () {
         }
       }, 4000)
     }
+    // Vanish first, then get out of the open and into the box.
+    setTimeout(() => goToBox(b, 'after spawn'), 1500)
   })
 
   b.on('message', (msg) => {
@@ -154,7 +201,11 @@ connect()
 // arrive, and an attempt that hangs before login.
 setInterval(() => {
   if (finished) return
-  if (connected) return
+  if (connected && bot) {
+    // Stay in the box: a respawn, a world change or a fall can move the bot.
+    goToBox(bot, 'periodic check')
+    return
+  }
   if (retryTimer) return
   const since = (Date.now() - attemptStartedAt) / 1000
   if (since > ATTEMPT_TIMEOUT_SECONDS) {
