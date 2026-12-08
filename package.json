@@ -1,0 +1,13 @@
+{
+  "name": "mc-keepalive",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Keeps the saifpvp.battlecore.org Minecraft server from idling out",
+  "main": "bot.js",
+  "scripts": {
+    "start": "node bot.js"
+  },
+  "dependencies": {
+    "mineflayer": "^4.39.0"
+  }
+}
