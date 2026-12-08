@@ -41,6 +41,13 @@ jobs:
           RUN_SECONDS: '1680'
           RETRY_SECONDS: '15'
           MC_USERNAME: afk_keepalive
+          # Off on purpose: a vanished player counts as 0 players on the
+          # server, and BattleCore puts an instance to sleep after a few
+          # minutes of 0 players. The bot hides in its sealed box instead.
+          VANISH: 'false'
+          BOX_X: '4810.5'
+          BOX_Y: '121'
+          BOX_Z: '4835.5'
         run: node bot.js
       - name: Queue the next run
         if: always()
