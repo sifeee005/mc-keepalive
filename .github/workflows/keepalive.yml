@@ -1,17 +1,20 @@
 name: keep-alive
 
-# GitHub's shortest cron interval is 5 minutes, and scheduled runs are
-# best-effort (they can start a minute or two late under load), so each run
-# holds the connection for ~4m40s and the next one starts before it ends.
+# Runs every 10 minutes (two offset 20-minute crons), and each run stays alive
+# for 28 minutes, so a late start still overlaps the previous connection and
+# the server never sits empty. GitHub's shortest cron interval is 5 minutes;
+# scheduled runs are best-effort and can start several minutes late, which is
+# why the windows overlap instead of butting up against each other.
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '*/20 * * * *'
+    - cron: '10,30,50 * * * *'
   workflow_dispatch:
 
 jobs:
   keepalive:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,6 +23,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Hold the connection
         env:
-          RUN_SECONDS: '280'
+          RUN_SECONDS: '1680'
+          RETRY_SECONDS: '20'
           MC_USERNAME: afk_keepalive
         run: node bot.js
